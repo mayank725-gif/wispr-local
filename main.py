@@ -14,9 +14,10 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from app import chimes
 from app.audio import AudioRecorder
 from app.autostart import set_autostart
-from app.cleaner import OllamaCleaner, apply_snippets, process_voice_commands
+from app.cleaner import OllamaCleaner, apply_snippets, fast_clean, process_voice_commands
 from app.config import AppConfig, HistoryStore
 from app.context import resolve_app_profile
+from app.diarizer import diarize_two_speakers, format_conversation_notes
 from app.hotkey import GlobalHotkeyManager
 from app.paster import AutoPaster
 from app.transcriber import WhisperTranscriber
@@ -249,34 +250,42 @@ class DictationController(QObject):
         try:
             eff_style = cfg.cleanup_style
             eff_vocab = cfg.custom_vocabulary
-            if cfg.auto_app_profile:
+            if cfg.auto_app_profile and eff_style != "notes":
                 eff_style, eff_vocab, _label = resolve_app_profile(
                     cfg.cleanup_style, cfg.custom_vocabulary, cfg.ollama_enabled
                 )
 
             self.processing_stage_signal.emit("Transcribing...")
-            raw_text, _device = self.transcriber.transcribe(
+            segs, _device, clean_audio = self.transcriber.transcribe_segments(
                 audio=audio,
                 model_name=cfg.whisper_model,
                 device_pref=cfg.whisper_device,
                 language=cfg.language,
                 vocabulary=eff_vocab,
+                denoise=cfg.noise_reduction,
             )
+            raw_text = " ".join(t for _s, _e, t in segs if t).strip()
             if not raw_text:
                 self.pipeline_finished.emit("", "", duration, False, "")
                 return
 
             used_ollama = False
-            final_text = raw_text
-            if cfg.ollama_enabled and eff_style != "raw":
-                self.processing_stage_signal.emit("Cleaning...")
-                final_text, used_ollama = self.cleaner.clean(
-                    raw_text=raw_text,
-                    model=cfg.ollama_model,
-                    style=eff_style,
-                    vocabulary=eff_vocab,
-                    base_url=cfg.ollama_url,
-                )
+            if eff_style == "notes":
+                self.processing_stage_signal.emit("Formatting notes...")
+                turns = diarize_two_speakers(clean_audio, segs)
+                cleaned_turns = [(spk, fast_clean(txt)) for spk, txt in turns]
+                final_text = format_conversation_notes(cleaned_turns)
+            else:
+                final_text = raw_text
+                if cfg.ollama_enabled and eff_style != "raw":
+                    self.processing_stage_signal.emit("Cleaning...")
+                    final_text, used_ollama = self.cleaner.clean(
+                        raw_text=raw_text,
+                        model=cfg.ollama_model,
+                        style=eff_style,
+                        vocabulary=eff_vocab,
+                        base_url=cfg.ollama_url,
+                    )
 
             final_text, should_cancel, press_enter = process_voice_commands(final_text)
             if should_cancel:

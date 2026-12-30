@@ -1,5 +1,5 @@
 {
-  "version": "1.2.0",
-  "download_url": "https://github.com/mayank725-gif/wispr-local/releases/download/v1.2.0/WisprLocal-Setup.exe",
-  "notes": "v1.2.0: Voice Commands, Esc Cancel, Sound Chimes, Word/Time-Saved Stats, Per-App Profiles, Live Preview, and Uninstaller."
+  "version": "1.3.0",
+  "download_url": "https://github.com/mayank725-gif/wispr-local/releases/download/v1.3.0/WisprLocal-Setup.exe",
+  "notes": "v1.3.0: Background noise reduction and 2-speaker Conversation Notes mode."
 }

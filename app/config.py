@@ -35,6 +35,7 @@ class AppConfig:
     snippets: str = ""
     smart_spacing: bool = True
     sound_effects: bool = True
+    noise_reduction: bool = True
     auto_app_profile: bool = True
     live_preview: bool = True
     show_pill: bool = True

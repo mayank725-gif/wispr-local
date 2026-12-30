@@ -12,6 +12,8 @@ from typing import Tuple
 import numpy as np
 from faster_whisper import WhisperModel
 
+from app.denoise import reduce_noise
+
 
 def _register_nvidia_dlls() -> None:
     """Register pip-installed NVIDIA CUDA/cuDNN bin directories on Windows."""
@@ -92,10 +94,34 @@ class WhisperTranscriber:
         device_pref: str = "auto",
         language: str = "auto",
         vocabulary: str = "",
+        denoise: bool = True,
     ) -> Tuple[str, str]:
         """Transcribe 16 kHz mono float32 audio. Returns (text, active_device)."""
+        segs, dev, _clean = self.transcribe_segments(
+            audio=audio,
+            model_name=model_name,
+            device_pref=device_pref,
+            language=language,
+            vocabulary=vocabulary,
+            denoise=denoise,
+        )
+        text = " ".join(t for _s, _e, t in segs if t).strip()
+        return text, dev
+
+    def transcribe_segments(
+        self,
+        audio: np.ndarray,
+        model_name: str = "base",
+        device_pref: str = "auto",
+        language: str = "auto",
+        vocabulary: str = "",
+        denoise: bool = True,
+    ) -> Tuple[list[tuple[float, float, str]], str, np.ndarray]:
+        """Transcribe audio and return ([(start, end, text), ...], active_device, clean_audio)."""
         if audio.size < 1600:  # < 0.1s
-            return "", self.active_device
+            return [], self.active_device, audio
+
+        clean_audio = reduce_noise(audio) if denoise else audio
 
         with self._lock:
             model = self._get_model(model_name, device_pref)
@@ -106,35 +132,39 @@ class WhisperTranscriber:
                 else None
             )
 
-            def _run(m: WhisperModel) -> str:
+            def _run(m: WhisperModel) -> list[tuple[float, float, str]]:
                 segments, _info = m.transcribe(
-                    audio,
+                    clean_audio,
                     language=lang_arg,
                     vad_filter=True,
                     vad_parameters={
-                        "min_silence_duration_ms": 500,
-                        "speech_pad_ms": 300,
+                        "threshold": 0.52,
+                        "min_speech_duration_ms": 180,
+                        "min_silence_duration_ms": 400,
+                        "speech_pad_ms": 250,
                     },
                     condition_on_previous_text=False,
                     initial_prompt=prompt,
                     beam_size=5 if self.active_device == "cuda" else 1,
                 )
-                return " ".join(seg.text.strip() for seg in segments if seg.text.strip()).strip()
+                return [
+                    (float(seg.start), float(seg.end), seg.text.strip())
+                    for seg in segments
+                    if seg.text.strip()
+                ]
 
             try:
-                return _run(model), self.active_device
+                return _run(model), self.active_device, clean_audio
             except RuntimeError as exc:
-                # Windows CUDA runtime DLLs (e.g. cublas64_12.dll) may be missing even if
-                # WhisperModel.__init__ succeeded; fall back cleanly to CPU int8.
                 if self.active_device == "cuda" and device_pref in ("auto", "cuda"):
                     model = WhisperModel(
-            model_name,
-            device="cpu",
-            compute_type="int8",
-            cpu_threads=max(2, min(8, os.cpu_count() or 4)),
-        )
+                        model_name,
+                        device="cpu",
+                        compute_type="int8",
+                        cpu_threads=max(2, min(8, os.cpu_count() or 4)),
+                    )
                     self._model = model
                     self._loaded_key = (model_name, "cpu")
                     self.active_device = "cpu"
-                    return _run(model), self.active_device
+                    return _run(model), self.active_device, clean_audio
                 raise exc
