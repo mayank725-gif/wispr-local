@@ -60,6 +60,6 @@ def resolve_app_profile(
 
     chat_apps = ("whatsapp.exe", "discord.exe", "slack.exe", "ms-teams.exe", "telegram.exe")
     if proc in chat_apps or any(k in title for k in ("whatsapp", "discord", "slack")):
-        return ("fast" if default_style == "email" else default_style), default_vocab, "Chat"
+        return "chat", default_vocab, "Chat"
 
     return default_style, default_vocab, ""

@@ -140,7 +140,7 @@ class OllamaCleaner:
     ) -> tuple[str, bool]:
         """Clean dictated text via Ollama. Returns (final_text, used_ollama)."""
         cleaned_input = raw_text.strip()
-        if not cleaned_input or style == "raw":
+        if not cleaned_input or style in ("raw", "chat"):
             return cleaned_input, False
         if style == "fast":
             return fast_clean(cleaned_input), False

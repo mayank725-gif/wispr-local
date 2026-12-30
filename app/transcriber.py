@@ -136,6 +136,7 @@ class WhisperTranscriber:
                 segments, _info = m.transcribe(
                     clean_audio,
                     language=lang_arg,
+                    task="transcribe",
                     vad_filter=True,
                     vad_parameters={
                         "threshold": 0.52,

@@ -281,6 +281,7 @@ class MainWindow(QMainWindow):
 
         self.style_combo = QComboBox()
         self.style_combo.addItem("Instant Clean (Rule-based, <1ms — fastest)", "fast")
+        self.style_combo.addItem("Chat / Unfiltered (Auto-detect language, no filter)", "chat")
         self.style_combo.addItem("Conversation Notes (2 Speakers — Speaker 1 / Speaker 2)", "notes")
         self.style_combo.addItem("AI Clean (Ollama — remove fillers & fix grammar)", "clean")
         self.style_combo.addItem("AI Concise (Ollama — tighten phrasing)", "concise")

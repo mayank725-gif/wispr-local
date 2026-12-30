@@ -24,11 +24,11 @@ class AppConfig:
     recording_mode: str = "double_tap"  # "double_tap", "hold", or "toggle"
     whisper_model: str = "base"  # tiny, base, small, medium, large-v3-turbo
     whisper_device: str = "auto"  # auto, cuda, cpu
-    language: str = "en"  # auto or ISO code like "en"
+    language: str = "auto"  # auto or ISO code like "en", "hi"
     ollama_enabled: bool = True
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.2:1b"
-    cleanup_style: str = "fast"  # fast, clean, concise, email, raw
+    cleanup_style: str = "fast"  # fast, chat, notes, clean, concise, email, raw
     auto_paste: bool = True
     restore_clipboard: bool = True
     custom_vocabulary: str = ""

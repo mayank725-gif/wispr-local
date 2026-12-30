@@ -250,17 +250,20 @@ class DictationController(QObject):
         try:
             eff_style = cfg.cleanup_style
             eff_vocab = cfg.custom_vocabulary
-            if cfg.auto_app_profile and eff_style != "notes":
+            eff_lang = cfg.language
+            if cfg.auto_app_profile and eff_style not in ("notes", "chat"):
                 eff_style, eff_vocab, _label = resolve_app_profile(
                     cfg.cleanup_style, cfg.custom_vocabulary, cfg.ollama_enabled
                 )
+            if eff_style == "chat":
+                eff_lang = "auto"
 
             self.processing_stage_signal.emit("Transcribing...")
             segs, _device, clean_audio = self.transcriber.transcribe_segments(
                 audio=audio,
                 model_name=cfg.whisper_model,
                 device_pref=cfg.whisper_device,
-                language=cfg.language,
+                language=eff_lang,
                 vocabulary=eff_vocab,
                 denoise=cfg.noise_reduction,
             )
@@ -275,9 +278,11 @@ class DictationController(QObject):
                 turns = diarize_two_speakers(clean_audio, segs)
                 cleaned_turns = [(spk, fast_clean(txt)) for spk, txt in turns]
                 final_text = format_conversation_notes(cleaned_turns)
+            elif eff_style in ("raw", "chat"):
+                final_text = raw_text
             else:
                 final_text = raw_text
-                if cfg.ollama_enabled and eff_style != "raw":
+                if cfg.ollama_enabled:
                     self.processing_stage_signal.emit("Cleaning...")
                     final_text, used_ollama = self.cleaner.clean(
                         raw_text=raw_text,
