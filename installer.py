@@ -134,6 +134,16 @@ class SetupWindow(tk.Tk):
                         self.after(0, lambda p=pct: self.status_var.set(f"Extracting files... {p}%"))
 
             exe_path = self.install_dir / "WisprLocal.exe"
+            uninst_bat = self.install_dir / "Uninstall Wispr Local.bat"
+            uninst_bat.write_text(
+                "@echo off\r\n"
+                "taskkill /F /IM WisprLocal.exe >nul 2>&1\r\n"
+                'reg delete "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run" /v WisprLocal /f >nul 2>&1\r\n'
+                'del "%USERPROFILE%\\Desktop\\Wispr Local.lnk" >nul 2>&1\r\n'
+                'rmdir /S /Q "%APPDATA%\\WisprLocal" >nul 2>&1\r\n'
+                'start "" /min cmd /c "timeout /t 1 >nul & rmdir /S /Q ^"%LOCALAPPDATA%\\Programs\\WisprLocal^""\r\n',
+                encoding="utf-8",
+            )
             self.after(0, lambda: self.status_var.set("Creating Desktop shortcut..."))
             create_desktop_shortcut(exe_path)
 

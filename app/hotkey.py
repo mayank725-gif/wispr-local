@@ -76,6 +76,7 @@ class GlobalHotkeyManager(QObject):
     start_requested = Signal()
     stop_requested = Signal()
     toggle_requested = Signal()
+    cancel_requested = Signal()
 
     DOUBLE_TAP_WINDOW_SEC = 0.45
 
@@ -125,6 +126,11 @@ class GlobalHotkeyManager(QObject):
         if not name:
             return
         with self._lock:
+            if name == "esc" and "esc" not in self._target_keys and self._locked_recording:
+                self._locked_recording = False
+                self._last_tap_time = 0.0
+                self.cancel_requested.emit()
+                return
             self._pressed.add(name)
             if self._target_keys and self._target_keys.issubset(self._pressed):
                 if not self._combo_active:

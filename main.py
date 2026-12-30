@@ -7,14 +7,16 @@ import threading
 import time
 
 import numpy as np
-from PySide6.QtCore import QObject, Signal, Slot
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtNetwork import QLocalServer, QLocalSocket
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from app import chimes
 from app.audio import AudioRecorder
 from app.autostart import set_autostart
-from app.cleaner import OllamaCleaner, apply_snippets
+from app.cleaner import OllamaCleaner, apply_snippets, process_voice_commands
 from app.config import AppConfig, HistoryStore
+from app.context import resolve_app_profile
 from app.hotkey import GlobalHotkeyManager
 from app.paster import AutoPaster
 from app.transcriber import WhisperTranscriber
@@ -29,6 +31,7 @@ class DictationController(QObject):
 
     audio_level_signal = Signal(float)
     processing_stage_signal = Signal(str)
+    live_preview_signal = Signal(str)
     pipeline_finished = Signal(str, str, float, bool, str)
     pipeline_failed = Signal(str)
     update_found_signal = Signal(object, bool)  # UpdateInfo | None, manual_check
@@ -56,15 +59,22 @@ class DictationController(QObject):
         self.window = MainWindow(self.config, self.history, self.cleaner)
 
         self._processing = False
+        self._preview_busy = False
         self._last_paste_time = 0.0
         self._last_paste_text = ""
 
+        self._preview_timer = QTimer(self)
+        self._preview_timer.setInterval(1600)
+        self._preview_timer.timeout.connect(self._tick_live_preview)
+
         # Wire signals
         self.audio_level_signal.connect(self.pill.set_audio_level)
+        self.live_preview_signal.connect(self.pill.set_live_preview)
         self.pill.clicked.connect(self.toggle_dictation)
         self.hotkey.start_requested.connect(self.start_dictation)
         self.hotkey.stop_requested.connect(self.stop_dictation)
         self.hotkey.toggle_requested.connect(self.toggle_dictation)
+        self.hotkey.cancel_requested.connect(self.cancel_dictation)
 
         self.window.manual_toggle_requested.connect(self.toggle_dictation)
         self.window.settings_saved.connect(self._on_settings_saved)
@@ -161,13 +171,58 @@ class DictationController(QObject):
 
         self.hotkey.set_locked(True)
         self.window.set_recording_state(True, False)
+        if self.config.sound_effects:
+            chimes.play_start()
         if self.config.show_pill:
             self.pill.show_recording()
+        if self.config.live_preview:
+            self._preview_timer.start()
+
+    @Slot()
+    def cancel_dictation(self) -> None:
+        if not self.recorder.is_recording:
+            return
+        self._preview_timer.stop()
+        self.hotkey.set_locked(False)
+        self.recorder.stop()
+        self.window.set_recording_state(False, False)
+        if self.config.sound_effects:
+            chimes.play_cancel()
+        if self.config.show_pill:
+            self.pill.show_done("Cancelled")
+
+    def _tick_live_preview(self) -> None:
+        if not self.recorder.is_recording or self._preview_busy or not self.config.live_preview:
+            return
+        snap = self.recorder.snapshot()
+        if snap.size < 16000:  # < 1.0s
+            return
+        self._preview_busy = True
+        cfg_snap = AppConfig(**vars(self.config))
+
+        def _peek() -> None:
+            try:
+                txt, _ = self.transcriber.transcribe(
+                    audio=snap,
+                    model_name=cfg_snap.whisper_model,
+                    device_pref=cfg_snap.whisper_device,
+                    language=cfg_snap.language,
+                    vocabulary=cfg_snap.custom_vocabulary,
+                )
+                if txt and self.recorder.is_recording:
+                    self.live_preview_signal.emit(txt)
+            except Exception:
+                pass
+            finally:
+                self._preview_busy = False
+
+        threading.Thread(target=_peek, daemon=True).start()
 
     @Slot()
     def stop_dictation(self) -> None:
         if not self.recorder.is_recording:
             return
+        self._preview_timer.stop()
         self.hotkey.set_locked(False)
         audio, duration = self.recorder.stop()
         if audio.size < 1600 or duration < 0.15:
@@ -176,6 +231,8 @@ class DictationController(QObject):
                 self.pill.show_idle()
             return
 
+        if self.config.sound_effects:
+            chimes.play_stop()
         self._processing = True
         self.window.set_recording_state(False, True)
         if self.config.show_pill:
@@ -190,13 +247,20 @@ class DictationController(QObject):
 
     def _run_pipeline(self, audio: np.ndarray, duration: float, cfg: AppConfig) -> None:
         try:
+            eff_style = cfg.cleanup_style
+            eff_vocab = cfg.custom_vocabulary
+            if cfg.auto_app_profile:
+                eff_style, eff_vocab, _label = resolve_app_profile(
+                    cfg.cleanup_style, cfg.custom_vocabulary, cfg.ollama_enabled
+                )
+
             self.processing_stage_signal.emit("Transcribing...")
             raw_text, _device = self.transcriber.transcribe(
                 audio=audio,
                 model_name=cfg.whisper_model,
                 device_pref=cfg.whisper_device,
                 language=cfg.language,
-                vocabulary=cfg.custom_vocabulary,
+                vocabulary=eff_vocab,
             )
             if not raw_text:
                 self.pipeline_finished.emit("", "", duration, False, "")
@@ -204,31 +268,44 @@ class DictationController(QObject):
 
             used_ollama = False
             final_text = raw_text
-            if cfg.ollama_enabled and cfg.cleanup_style != "raw":
+            if cfg.ollama_enabled and eff_style != "raw":
                 self.processing_stage_signal.emit("Cleaning...")
                 final_text, used_ollama = self.cleaner.clean(
                     raw_text=raw_text,
                     model=cfg.ollama_model,
-                    style=cfg.cleanup_style,
-                    vocabulary=cfg.custom_vocabulary,
+                    style=eff_style,
+                    vocabulary=eff_vocab,
                     base_url=cfg.ollama_url,
                 )
 
+            final_text, should_cancel, press_enter = process_voice_commands(final_text)
+            if should_cancel:
+                if cfg.sound_effects:
+                    chimes.play_cancel()
+                self.pipeline_finished.emit("", "", duration, False, "__CANCELLED__")
+                return
+
             final_text = apply_snippets(final_text, cfg.snippets)
 
-            if cfg.auto_paste and final_text:
+            if cfg.auto_paste and (final_text or press_enter):
                 to_paste = final_text
                 now = time.monotonic()
                 if (
-                    cfg.smart_spacing
+                    to_paste
+                    and cfg.smart_spacing
                     and self._last_paste_text
                     and (now - self._last_paste_time) <= 90.0
                     and not self._last_paste_text.endswith((" ", "\n", "\t"))
                 ):
                     to_paste = " " + to_paste
-                self.paster.paste_text(to_paste, restore_clipboard=cfg.restore_clipboard)
-                self._last_paste_time = now
-                self._last_paste_text = to_paste
+                self.paster.paste_text(
+                    to_paste,
+                    restore_clipboard=cfg.restore_clipboard,
+                    press_enter=press_enter,
+                )
+                if to_paste:
+                    self._last_paste_time = now
+                    self._last_paste_text = to_paste
 
             self.pipeline_finished.emit(
                 raw_text,
@@ -256,7 +333,7 @@ class DictationController(QObject):
 
         if not final_text:
             if self.config.show_pill:
-                self.pill.show_done("No speech")
+                self.pill.show_done("Cancelled" if ollama_model == "__CANCELLED__" else "No speech")
             return
 
         self.history.add(

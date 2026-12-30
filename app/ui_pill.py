@@ -29,6 +29,7 @@ class FloatingPill(QWidget):
         self._idle_height = 30
         self._active_width = 230
         self._active_height = 48
+        self._preview_width = 360
 
         self._width = self._idle_width
         self._height = self._idle_height
@@ -38,6 +39,7 @@ class FloatingPill(QWidget):
         self._persistent = True
         self._hotkey_label = "CTRL+SHIFT+SPACE"
         self._status_text = self._hotkey_label
+        self._preview_text = ""
         self._num_bars = 14
         self._bars = [0.15] * self._num_bars
         self._target_level = 0.0
@@ -97,11 +99,22 @@ class FloatingPill(QWidget):
     def set_audio_level(self, level: float) -> None:
         self._target_level = max(0.0, min(1.0, level))
 
+    @Slot(str)
+    def set_live_preview(self, text: str) -> None:
+        if self._state != "recording":
+            return
+        self._preview_text = text.strip()
+        target_w = self._preview_width if self._preview_text else self._active_width
+        self._set_size(target_w, self._active_height)
+        self._position_bottom_center()
+        self.update()
+
     @Slot()
     def show_recording(self) -> None:
         self._reset_timer.stop()
         self._state = "recording"
         self._status_text = "Listening..."
+        self._preview_text = ""
         self._target_level = 0.08
         self._set_size(self._active_width, self._active_height)
         self._position_bottom_center()
@@ -242,10 +255,14 @@ class FloatingPill(QWidget):
 
             painter.setPen(QColor(226, 232, 240))
             text_x = int(bar_area_x + self._num_bars * (bar_w + gap) + 6)
+            label = "Listening" if self._state == "recording" else self._status_text
+            if self._state == "recording" and self._preview_text:
+                tail = self._preview_text[-26:]
+                label = f"…{tail}" if len(self._preview_text) > 26 else tail
             painter.drawText(
                 QRectF(text_x, 0, self._width - text_x - 10, self._height),
                 Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
-                "Listening" if self._state == "recording" else self._status_text,
+                label,
             )
         else:
             painter.setPen(QColor(241, 245, 249))

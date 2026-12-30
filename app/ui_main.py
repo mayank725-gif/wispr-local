@@ -210,6 +210,13 @@ class MainWindow(QMainWindow):
         top.addWidget(clear_btn)
         layout.addLayout(top)
 
+        self.stats_label = QLabel()
+        self.stats_label.setStyleSheet(
+            "background-color: #181C27; border: 1px solid #262C3D; "
+            "border-radius: 8px; padding: 8px 12px; color: #94A3B8; font-size: 12px;"
+        )
+        layout.addWidget(self.stats_label)
+
         self.history_scroll = QScrollArea()
         self.history_scroll.setWidgetResizable(True)
         self.history_container = QWidget()
@@ -295,6 +302,9 @@ class MainWindow(QMainWindow):
         self.auto_paste_cb = QCheckBox("Auto-paste into the active application")
         self.smart_spacing_cb = QCheckBox("Smart leading space when continuing in the same box")
         self.restore_clip_cb = QCheckBox("Restore previous clipboard after pasting")
+        self.sound_effects_cb = QCheckBox("Play subtle sound chimes on start, stop, and cancel")
+        self.app_profile_cb = QCheckBox("Per-app auto-profiles (Code, Email, Chat)")
+        self.live_preview_cb = QCheckBox("Live streaming preview in floating bar")
         self.show_pill_cb = QCheckBox("Show persistent floating bar at bottom-center")
         self.autostart_cb = QCheckBox("Launch automatically when Windows starts")
         self.update_url_input = QLineEdit()
@@ -315,6 +325,9 @@ class MainWindow(QMainWindow):
         form.addRow("", self.auto_paste_cb)
         form.addRow("", self.smart_spacing_cb)
         form.addRow("", self.restore_clip_cb)
+        form.addRow("", self.sound_effects_cb)
+        form.addRow("", self.app_profile_cb)
+        form.addRow("", self.live_preview_cb)
         form.addRow("", self.show_pill_cb)
         form.addRow("", self.autostart_cb)
         form.addRow("Update Manifest URL:", self.update_url_input)
@@ -456,6 +469,9 @@ class MainWindow(QMainWindow):
         self.auto_paste_cb.setChecked(self.config.auto_paste)
         self.smart_spacing_cb.setChecked(self.config.smart_spacing)
         self.restore_clip_cb.setChecked(self.config.restore_clipboard)
+        self.sound_effects_cb.setChecked(self.config.sound_effects)
+        self.app_profile_cb.setChecked(self.config.auto_app_profile)
+        self.live_preview_cb.setChecked(self.config.live_preview)
         self.show_pill_cb.setChecked(self.config.show_pill)
         self.autostart_cb.setChecked(self.config.auto_start)
         self.update_url_input.setText(self.config.update_manifest_url)
@@ -477,6 +493,9 @@ class MainWindow(QMainWindow):
         self.config.auto_paste = self.auto_paste_cb.isChecked()
         self.config.smart_spacing = self.smart_spacing_cb.isChecked()
         self.config.restore_clipboard = self.restore_clip_cb.isChecked()
+        self.config.sound_effects = self.sound_effects_cb.isChecked()
+        self.config.auto_app_profile = self.app_profile_cb.isChecked()
+        self.config.live_preview = self.live_preview_cb.isChecked()
         self.config.show_pill = self.show_pill_cb.isChecked()
         self.config.auto_start = self.autostart_cb.isChecked()
         self.config.update_manifest_url = self.update_url_input.text().strip()
@@ -500,6 +519,19 @@ class MainWindow(QMainWindow):
             self.refresh_history()
 
     def refresh_history(self) -> None:
+        total_words = sum(len(e.final_text.split()) for e in self.history.entries)
+        total_sec = sum(e.duration_sec for e in self.history.entries)
+        avg_wpm = int((total_words / (total_sec / 60.0))) if total_sec > 1.0 else 0
+        # Assume average typing speed of 40 WPM -> time saved in minutes
+        saved_min = max(0.0, (total_words / 40.0) - (total_sec / 60.0))
+        if hasattr(self, "stats_label"):
+            self.stats_label.setText(
+                f"Dictations: {len(self.history.entries)}   •   "
+                f"Words: {total_words}   •   "
+                f"Avg Speed: {avg_wpm} WPM   •   "
+                f"Time Saved: {saved_min:.1f} min"
+            )
+
         while self.history_layout.count() > 1:
             item = self.history_layout.takeAt(0)
             if item and item.widget():

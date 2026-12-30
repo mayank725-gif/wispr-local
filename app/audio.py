@@ -70,6 +70,13 @@ class AudioRecorder:
             )
             self._stream.start()
 
+    def snapshot(self) -> np.ndarray:
+        """Return a copy of the audio recorded so far without stopping the stream."""
+        with self._lock:
+            if not self._recording or not self._chunks:
+                return np.zeros(0, dtype=np.float32)
+            return np.concatenate(self._chunks).astype(np.float32, copy=False)
+
     def stop(self) -> tuple[np.ndarray, float]:
         with self._lock:
             if not self._recording:

@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
-  "download_url": "https://github.com/mayank725-gif/wispr-local/releases/download/v1.1.0/WisprLocal-Setup.exe",
-  "notes": "v1.1.0: Voice Snippets, Smart Leading Space, Custom Icon, Double-Tap Lock, and Auto-Updater."
+  "version": "1.2.0",
+  "download_url": "https://github.com/mayank725-gif/wispr-local/releases/download/v1.2.0/WisprLocal-Setup.exe",
+  "notes": "v1.2.0: Voice Commands, Esc Cancel, Sound Chimes, Word/Time-Saved Stats, Per-App Profiles, Live Preview, and Uninstaller."
 }

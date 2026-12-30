@@ -34,6 +34,9 @@ class AppConfig:
     custom_vocabulary: str = ""
     snippets: str = ""
     smart_spacing: bool = True
+    sound_effects: bool = True
+    auto_app_profile: bool = True
+    live_preview: bool = True
     show_pill: bool = True
     auto_start: bool = True
     onboarding_done: bool = False

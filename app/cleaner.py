@@ -15,6 +15,32 @@ _FILLER_RE = re.compile(
 _STUTTER_RE = re.compile(r"\b(\w+)\s+\1\b", flags=re.IGNORECASE)
 
 
+def process_voice_commands(text: str) -> tuple[str, bool, bool]:
+    """Handle spoken editing/action commands.
+
+    Returns (processed_text, should_cancel, press_enter).
+    """
+    s = text.strip()
+    if not s:
+        return "", False, False
+
+    lower_clean = re.sub(r"[.!?,]+$", "", s).strip().lower()
+    if lower_clean in ("scratch that", "cancel that", "never mind", "nevermind"):
+        return "", True, False
+    if re.search(r"(?:^|\s)scratch that[.!?]*$", s, flags=re.IGNORECASE):
+        return "", True, False
+
+    press_enter = False
+    enter_match = re.search(r"[,\s]*(?:press enter|send it)[.!?]*$", s, flags=re.IGNORECASE)
+    if enter_match:
+        press_enter = True
+        s = s[: enter_match.start()].strip()
+
+    s = re.sub(r"\s*\b(?:new|next)\s+paragraph\b[.,:;]*\s*", "\n\n", s, flags=re.IGNORECASE)
+    s = re.sub(r"\s*\b(?:new|next)\s+line\b[.,:;]*\s*", "\n", s, flags=re.IGNORECASE)
+    return s.strip(), False, press_enter
+
+
 def apply_snippets(text: str, snippets_raw: str) -> str:
     """Expand voice snippets defined as 'trigger = replacement' lines."""
     if not text or not snippets_raw.strip():
