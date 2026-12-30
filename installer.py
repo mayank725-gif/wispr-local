@@ -7,6 +7,7 @@ import shutil
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
@@ -95,6 +96,16 @@ class SetupWindow(tk.Tk):
             zip_path = get_bundle_zip()
             if not zip_path.exists():
                 raise FileNotFoundError(f"Installer payload not found: {zip_path}")
+
+            self.after(0, lambda: self.status_var.set("Stopping running Wispr Local..."))
+            subprocess.run(
+                ["taskkill", "/F", "/IM", "WisprLocal.exe"],
+                check=False,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+            )
+            time.sleep(0.6)
 
             self.after(0, lambda: self.status_var.set("Preparing install directory..."))
             if self.install_dir.exists():
